@@ -12,8 +12,13 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
+
+import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @RestController
 @RequestMapping("/auth")
@@ -22,6 +27,12 @@ public class AuthController {
     private final UserRepository userRepo;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+
+    private static final int MAX_LOGIN_ATTEMPTS = 5;
+    private static final Duration LOGIN_WINDOW = Duration.ofMinutes(5);
+
+    private final Map<String, AtomicInteger> loginAttempts = new ConcurrentHashMap<>();
+    private final Map<String, Instant> loginWindowStart = new ConcurrentHashMap<>();
 
     // Constructor-based injection of dependencies (repository, encoder, and JWT)
     @Autowired
@@ -46,7 +57,7 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
+        user.setRole("USER");
 
         userRepo.save(user);
         return ResponseEntity.ok("User registered");
@@ -57,12 +68,17 @@ public class AuthController {
     private AuthenticationManager authenticationManager;
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials, @RequestHeader(value = "X-Forwarded-For", required = false) String forwardedFor, @RequestHeader(value = "X-Real-IP", required = false) String realIp, @RequestHeader(value = "Host", required = false) String hostHeader) {
         String identifier = credentials.get("identifier");
         String password = credentials.get("password");
 
-        // Check if identifier is an email (crude check)
-        boolean isEmail = identifier.contains("@");
+        String clientKey = resolveClientKey(forwardedFor, realIp, hostHeader);
+
+        if (isLoginRateLimited(clientKey)) {
+            return ResponseEntity.status(429).body("Too many login attempts. Please try again later.");
+        }
+
+        boolean isEmail = identifier != null && identifier.contains("@");
 
         try {
             Authentication authentication = authenticationManager.authenticate(
@@ -70,8 +86,10 @@ public class AuthController {
                             isEmail ? identifier
                                     : userRepo.findByUsername(identifier)
                                             .orElseThrow(() -> new RuntimeException("User not found"))
-                                            .getEmail(), // Convert username to email for auth
+                                            .getEmail(),
                             password));
+
+            resetLoginAttempts(clientKey);
 
             UserDetails userDetails = (UserDetails) authentication.getPrincipal();
             User dbUser = userRepo.findByEmail(userDetails.getUsername()).orElseThrow();
@@ -83,6 +101,7 @@ public class AuthController {
 
             return ResponseEntity.ok(Map.of("token", token));
         } catch (Exception e) {
+            recordFailedLoginAttempt(clientKey);
             return ResponseEntity.status(401).body("Invalid credentials");
         }
     }
