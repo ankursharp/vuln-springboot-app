@@ -14,7 +14,12 @@ FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
+RUN addgroup --system appgroup \
+  && adduser --system --ingroup appgroup appuser
+
 COPY --from=build /app/target/*.jar app.jar
+
+USER appuser
 
 EXPOSE 8080
 

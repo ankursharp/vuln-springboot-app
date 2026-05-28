@@ -14,13 +14,20 @@ public class AdminInitializer {
 
     private static final Logger log = LoggerFactory.getLogger(AdminInitializer.class);
 
-    private static final String ADMIN_EMAIL = "superadmin@email.com";
-    private static final String ADMIN_USERNAME = "superadmin";
-    private static final String ADMIN_PASSWORD = "admin123";
+    private static final String ADMIN_EMAIL = System.getenv().getOrDefault("APP_BOOTSTRAP_ADMIN_EMAIL", "");
+    private static final String ADMIN_USERNAME = System.getenv().getOrDefault("APP_BOOTSTRAP_ADMIN_USERNAME", "");
+    private static final String ADMIN_PASSWORD = System.getenv().getOrDefault("APP_BOOTSTRAP_ADMIN_PASSWORD", "");
 
     @Bean
     CommandLineRunner initAdmin(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         return args -> {
+            if (ADMIN_EMAIL == null || ADMIN_EMAIL.isBlank() ||
+                    ADMIN_USERNAME == null || ADMIN_USERNAME.isBlank() ||
+                    ADMIN_PASSWORD == null || ADMIN_PASSWORD.isBlank()) {
+                log.info("Admin bootstrap skipped: APP_BOOTSTRAP_ADMIN_* not fully configured");
+                return;
+            }
+
             var optionalUser = userRepository.findByEmail(ADMIN_EMAIL);
 
             User admin;
@@ -43,7 +50,7 @@ public class AdminInitializer {
             }
 
             userRepository.save(admin);
-            log.warn("SUPERADMIN ENSURED → login with: {} / {}", ADMIN_EMAIL, ADMIN_PASSWORD);
+            log.warn("SUPERADMIN ENSURED → login with email: {}", ADMIN_EMAIL);
         };
     }
 }
