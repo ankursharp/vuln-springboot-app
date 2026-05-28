@@ -39,17 +39,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String requestUri = request.getMethod() + " " + request.getRequestURI();
 
         logger.info("JWT Filter - Processing request: {}", requestUri);
-        logger.info("JWT Filter - Authorization header: {}", authHeader);
 
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            logger.info("JWT Filter - No valid Bearer token found → continuing as anonymous");
+            logger.info("JWT Filter - No valid Bearer token found");
             filterChain.doFilter(request, response);
             return;
         }
 
         String token = authHeader.substring(7);
-        logger.info("JWT Filter - Token received (first 30 chars): {}",
-                token.length() > 30 ? token.substring(0, 30) + "..." : token);
 
         try {
             // Step 1: Validate token first
