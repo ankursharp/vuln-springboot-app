@@ -46,7 +46,9 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
+        // For security, always assign the default USER role on registration.
+        // Role elevation (e.g., ADMIN) must be performed through controlled admin workflows.
+        user.setRole("USER");
 
         userRepo.save(user);
         return ResponseEntity.ok("User registered");
