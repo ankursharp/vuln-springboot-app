@@ -16,7 +16,6 @@ public class AdminInitializer {
 
     private static final String ADMIN_EMAIL = "superadmin@email.com";
     private static final String ADMIN_USERNAME = "superadmin";
-    private static final String ADMIN_PASSWORD = "admin123";
 
     @Bean
     CommandLineRunner initAdmin(UserRepository userRepository, PasswordEncoder passwordEncoder) {
@@ -25,11 +24,16 @@ public class AdminInitializer {
 
             User admin;
             if (optionalUser.isEmpty()) {
-                log.warn("Creating default admin user...");
+                String superAdminPassword = System.getenv("SUPERADMIN_PASSWORD");
+                if (superAdminPassword == null || superAdminPassword.isBlank()) {
+                    log.error("SUPERADMIN_PASSWORD environment variable must be set to initialize superadmin user.");
+                    throw new IllegalStateException("Missing SUPERADMIN_PASSWORD for superadmin bootstrap");
+                }
+
                 admin = new User();
                 admin.setEmail(ADMIN_EMAIL);
                 admin.setUsername(ADMIN_USERNAME);
-                admin.setPassword(passwordEncoder.encode(ADMIN_PASSWORD));
+                admin.setPassword(passwordEncoder.encode(superAdminPassword));
                 admin.setRole("ADMIN");
             } else {
                 admin = optionalUser.get();
@@ -43,7 +47,7 @@ public class AdminInitializer {
             }
 
             userRepository.save(admin);
-            log.warn("SUPERADMIN ENSURED → login with: {} / {}", ADMIN_EMAIL, ADMIN_PASSWORD);
+            log.warn("SUPERADMIN ENSURED → default credentials have been set and should be rotated immediately.");
         };
     }
 }
