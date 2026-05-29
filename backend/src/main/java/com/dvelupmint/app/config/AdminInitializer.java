@@ -14,36 +14,37 @@ public class AdminInitializer {
 
     private static final Logger log = LoggerFactory.getLogger(AdminInitializer.class);
 
-    private static final String ADMIN_EMAIL = "superadmin@email.com";
-    private static final String ADMIN_USERNAME = "superadmin";
-    private static final String ADMIN_PASSWORD = "admin123";
+    private static final String ADMIN_EMAIL = System.getenv().getOrDefault("APP_SUPERADMIN_EMAIL", "");
+    private static final String ADMIN_USERNAME = System.getenv().getOrDefault("APP_SUPERADMIN_USERNAME", "");
+    private static final String ADMIN_PASSWORD = System.getenv().getOrDefault("APP_SUPERADMIN_PASSWORD", "");
 
     @Bean
     CommandLineRunner initAdmin(UserRepository userRepository, PasswordEncoder passwordEncoder) {
         return args -> {
-            var optionalUser = userRepository.findByEmail(ADMIN_EMAIL);
-
-            User admin;
-            if (optionalUser.isEmpty()) {
-                log.warn("Creating default admin user...");
-                admin = new User();
-                admin.setEmail(ADMIN_EMAIL);
-                admin.setUsername(ADMIN_USERNAME);
-                admin.setPassword(passwordEncoder.encode(ADMIN_PASSWORD));
-                admin.setRole("ADMIN");
-            } else {
-                admin = optionalUser.get();
-                if (!"ADMIN".equals(admin.getRole())) {
-                    log.warn("Repairing superadmin role → was {}, setting to ADMIN", admin.getRole());
-                    admin.setRole("ADMIN");
-                } else {
-                    log.info("Superadmin already exists with correct role");
-                    return;
-                }
+            if (ADMIN_EMAIL == null || ADMIN_EMAIL.isBlank() ||
+                ADMIN_USERNAME == null || ADMIN_USERNAME.isBlank() ||
+                ADMIN_PASSWORD == null || ADMIN_PASSWORD.isBlank()) {
+                log.info("Superadmin bootstrap skipped: APP_SUPERADMIN_* environment variables not fully configured");
+                return;
             }
 
+            var optionalUser = userRepository.findByEmail(ADMIN_EMAIL);
+
+            if (optionalUser.isPresent()) {
+                log.warn("Superadmin user with email {} already exists; bootstrap will not modify existing account", ADMIN_EMAIL);
+                return;
+            }
+
+            log.warn("Creating bootstrap superadmin user from environment configuration...");
+            User admin = new User();
+            admin.setEmail(ADMIN_EMAIL);
+            admin.setUsername(ADMIN_USERNAME);
+            admin.setPassword(passwordEncoder.encode(ADMIN_PASSWORD));
+            admin.setRole("ADMIN");
+
             userRepository.save(admin);
-            log.warn("SUPERADMIN ENSURED → login with: {} / {}", ADMIN_EMAIL, ADMIN_PASSWORD);
+            // Avoid logging sensitive password material
+            log.warn("SUPERADMIN ENSURED → account: {} (username: {})", ADMIN_EMAIL, ADMIN_USERNAME);
         };
     }
 }
