@@ -32,7 +32,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<?> register(@jakarta.validation.Valid @RequestBody RegisterRequest request) {
         if (userRepo.findByEmail(request.getEmail()).isPresent()) {
             return ResponseEntity.badRequest().body(
                     Map.of("error", "EMAIL_IN_USE", "message", "Email already in use"));
@@ -46,7 +46,8 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
+        // Always assign the default user role on registration to prevent privilege escalation
+        user.setRole("USER");
 
         userRepo.save(user);
         return ResponseEntity.ok("User registered");

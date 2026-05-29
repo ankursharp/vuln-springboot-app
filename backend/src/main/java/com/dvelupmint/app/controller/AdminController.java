@@ -37,6 +37,7 @@ public class AdminController {
     }
 
     @PutMapping("/promote/{id}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<String> promoteUser(@PathVariable Long id) {
         User user = userRepo.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with id: " + id));
