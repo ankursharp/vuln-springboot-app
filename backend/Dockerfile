@@ -12,9 +12,16 @@ RUN mvn clean package -DskipTests
 # Runtime stage
 FROM eclipse-temurin:21-jre
 
+# Create non-root user and group
+RUN groupadd --system appuser && useradd --system --create-home --gid appuser appuser
+
 WORKDIR /app
 
-COPY --from=build /app/target/*.jar app.jar
+# Copy built jar from build stage and adjust ownership
+COPY --from=build /app/target/*.jar /app/app.jar
+RUN chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8080
 
