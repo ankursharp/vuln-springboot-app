@@ -14,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/auth")
@@ -22,6 +23,15 @@ public class AuthController {
     private final UserRepository userRepo;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
+
+    // Simple in-memory rate limiting store (identifier -> count)
+    // NOTE: This is a basic, per-instance limiter intended to mitigate brute-force attacks
+    // in this training application. It is not suitable as-is for production use.
+    private final Map<String, Integer> loginAttemptCounter = new ConcurrentHashMap<>();
+    private final Map<String, Integer> registerAttemptCounter = new ConcurrentHashMap<>();
+
+    private static final int MAX_LOGIN_ATTEMPTS = 10;
+    private static final int MAX_REGISTER_ATTEMPTS = 25;
 
     // Constructor-based injection of dependencies (repository, encoder, and JWT)
     @Autowired
@@ -32,7 +42,14 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@RequestBody RegisterRequest request) {
+    public ResponseEntity<?> register(@RequestBody RegisterRequest request, @RequestHeader(value = "X-Forwarded-For", required = false) String xff, @RequestHeader(value = "X-Real-IP", required = false) String xri, @RequestHeader(value = "Remote-Addr", required = false) String remoteAddr) {
+        String key = resolveClientKey(xff, xri, remoteAddr);
+        int attempts = registerAttemptCounter.getOrDefault(key, 0);
+        if (attempts >= MAX_REGISTER_ATTEMPTS) {
+            return ResponseEntity.status(429).body("Too many registration attempts. Please try again later.");
+        }
+        registerAttemptCounter.put(key, attempts + 1);
+
         if (userRepo.findByEmail(request.getEmail()).isPresent()) {
             return ResponseEntity.badRequest().body(
                     Map.of("error", "EMAIL_IN_USE", "message", "Email already in use"));
@@ -46,7 +63,8 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
+        // Ignore client-supplied role and assign safe default for self-registration
+        user.setRole("USER");
 
         userRepo.save(user);
         return ResponseEntity.ok("User registered");
@@ -57,7 +75,14 @@ public class AuthController {
     private AuthenticationManager authenticationManager;
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> credentials, @RequestHeader(value = "X-Forwarded-For", required = false) String xff, @RequestHeader(value = "X-Real-IP", required = false) String xri, @RequestHeader(value = "Remote-Addr", required = false) String remoteAddr) {
+        String key = resolveClientKey(xff, xri, remoteAddr);
+        int attempts = loginAttemptCounter.getOrDefault(key, 0);
+        if (attempts >= MAX_LOGIN_ATTEMPTS) {
+            return ResponseEntity.status(429).body("Too many login attempts. Please try again later.");
+        }
+        loginAttemptCounter.put(key, attempts + 1);
+
         String identifier = credentials.get("identifier");
         String password = credentials.get("password");
 
@@ -87,4 +112,16 @@ public class AuthController {
         }
     }
 
+    private String resolveClientKey(String xff, String xri, String remoteAddr) {
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        if (xri != null && !xri.isBlank()) {
+            return xri.trim();
+        }
+        if (remoteAddr != null && !remoteAddr.isBlank()) {
+            return remoteAddr.trim();
+        }
+        return "unknown";
+    }
 }
