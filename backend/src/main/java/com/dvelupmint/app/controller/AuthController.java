@@ -46,7 +46,8 @@ public class AuthController {
         user.setEmail(request.getEmail());
         user.setUsername(request.getUsername());
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        user.setRole(request.getRole());
+        // Assign default role for self-registration to prevent privilege escalation
+        user.setRole("USER");
 
         userRepo.save(user);
         return ResponseEntity.ok("User registered");
@@ -56,10 +57,24 @@ public class AuthController {
     @Autowired
     private AuthenticationManager authenticationManager;
 
+    // Basic in-memory tracking of failed login attempts for simple rate limiting
+    private final Map<String, Integer> loginAttempts = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final int MAX_ATTEMPTS = 5;
+
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> credentials) {
         String identifier = credentials.get("identifier");
         String password = credentials.get("password");
+
+        String key = identifier != null ? identifier.toLowerCase() : "";
+        if (key.isEmpty()) {
+            return ResponseEntity.status(400).body("Identifier is required");
+        }
+
+        Integer attempts = loginAttempts.getOrDefault(key, 0);
+        if (attempts >= MAX_ATTEMPTS) {
+            return ResponseEntity.status(429).body("Too many failed attempts. Please try again later.");
+        }
 
         // Check if identifier is an email (crude check)
         boolean isEmail = identifier.contains("@");
@@ -73,6 +88,9 @@ public class AuthController {
                                             .getEmail(), // Convert username to email for auth
                             password));
 
+            // Successful authentication - reset failed attempts
+            loginAttempts.remove(key);
+
             UserDetails userDetails = (UserDetails) authentication.getPrincipal();
             User dbUser = userRepo.findByEmail(userDetails.getUsername()).orElseThrow();
 
@@ -83,6 +101,8 @@ public class AuthController {
 
             return ResponseEntity.ok(Map.of("token", token));
         } catch (Exception e) {
+            // Increment failed attempts on any authentication error
+            loginAttempts.merge(key, 1, Integer::sum);
             return ResponseEntity.status(401).body("Invalid credentials");
         }
     }

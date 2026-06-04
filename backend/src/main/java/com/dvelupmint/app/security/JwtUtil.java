@@ -15,6 +15,7 @@ public class JwtUtil {
     @Value("${jwt.secret}")
     private String secretKey;
 
+    @Value("${jwt.expiration-ms:3600000}") // default 1 hour if not set
     private long expirationMs;
 
     private Key getSigningKey() {
